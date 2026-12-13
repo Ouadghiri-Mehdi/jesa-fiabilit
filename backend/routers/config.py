@@ -23,10 +23,17 @@ class EquipementIn(BaseModel):
 
 @router.get("/equipements")
 async def get_equipements(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.execute(
-        text("SELECT * FROM equipements WHERE site_id = :site_id ORDER BY id"),
-        {"site_id": user["site_id"]},
-    ).mappings().fetchall()
+    entite = user.get("entite")
+    if entite:
+        rows = db.execute(
+            text("SELECT * FROM equipements WHERE site_id = :site_id AND entite = :entite ORDER BY id"),
+            {"site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchall()
+    else:
+        rows = db.execute(
+            text("SELECT * FROM equipements WHERE site_id = :site_id ORDER BY id"),
+            {"site_id": user["site_id"]},
+        ).mappings().fetchall()
     return [dict(r) for r in rows]
 
 
@@ -43,12 +50,15 @@ async def create_equipement(
     if existing:
         raise HTTPException(status_code=409, detail=f"Équipement {eq.id} existe déjà")
 
+    eq_data = eq.model_dump()
+    if user.get("entite"):
+        eq_data["entite"] = user["entite"]
     db.execute(
         text(
             "INSERT INTO equipements (id, designation, famille, entite, site_id, actif) "
             "VALUES (:id, :designation, :famille, :entite, :site_id, :actif)"
         ),
-        {**eq.model_dump(), "site_id": user["site_id"]},
+        {**eq_data, "site_id": user["site_id"]},
     )
     db.commit()
 
@@ -75,16 +85,26 @@ async def update_equipement(
     data["_id"] = eq_id
     data["_site_id"] = user["site_id"]
 
+    entite_clause = " AND entite = :_entite" if user.get("entite") else ""
+    if user.get("entite"):
+        data["_entite"] = user["entite"]
     db.execute(
-        text(f"UPDATE equipements SET {set_clause} WHERE id = :_id AND site_id = :_site_id"),
+        text(f"UPDATE equipements SET {set_clause} WHERE id = :_id AND site_id = :_site_id{entite_clause}"),
         data,
     )
     db.commit()
 
-    row = db.execute(
-        text("SELECT * FROM equipements WHERE id = :id"),
-        {"id": eq_id},
-    ).mappings().fetchone()
+    entite = user.get("entite")
+    if entite:
+        row = db.execute(
+            text("SELECT * FROM equipements WHERE id = :id AND entite = :entite"),
+            {"id": eq_id, "entite": entite},
+        ).mappings().fetchone()
+    else:
+        row = db.execute(
+            text("SELECT * FROM equipements WHERE id = :id"),
+            {"id": eq_id},
+        ).mappings().fetchone()
     return dict(row) if row else {}
 
 
@@ -95,9 +115,14 @@ async def delete_equipement(
     db: Session = Depends(get_db),
 ):
     # Soft delete (actif = 0) to preserve foreign key integrity in arrets/rca_sessions
+    params = {"id": eq_id, "site_id": user["site_id"]}
+    entite_clause = ""
+    if user.get("entite"):
+        entite_clause = " AND entite = :entite"
+        params["entite"] = user["entite"]
     db.execute(
-        text("UPDATE equipements SET actif = 0 WHERE id = :id AND site_id = :site_id"),
-        {"id": eq_id, "site_id": user["site_id"]},
+        text(f"UPDATE equipements SET actif = 0 WHERE id = :id AND site_id = :site_id{entite_clause}"),
+        params,
     )
     db.commit()
     return {"ok": True}
@@ -111,29 +136,43 @@ class CausesBulkIn(BaseModel):
 
 @router.get("/causes")
 async def get_causes(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.execute(
-        text(
-            "SELECT * FROM causes_arret "
-            "WHERE is_global = 1 OR site_id = :site_id "
-            "ORDER BY libelle"
-        ),
-        {"site_id": user["site_id"]},
-    ).mappings().fetchall()
+    entite = user.get("entite")
+    if entite:
+        rows = db.execute(
+            text(
+                "SELECT * FROM causes_arret "
+                "WHERE is_global = 1 OR (site_id = :site_id AND (entite = :entite OR entite IS NULL)) "
+                "ORDER BY libelle"
+            ),
+            {"site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchall()
+    else:
+        rows = db.execute(
+            text("SELECT * FROM causes_arret WHERE is_global = 1 OR site_id = :site_id ORDER BY libelle"),
+            {"site_id": user["site_id"]},
+        ).mappings().fetchall()
     return [dict(r) for r in rows]
 
 
 @router.post("/causes/bulk")
 async def replace_causes(body: CausesBulkIn, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    db.execute(
-        text("DELETE FROM causes_arret WHERE site_id = :site_id AND is_global = 0"),
-        {"site_id": user["site_id"]},
-    )
+    entite = user.get("entite")
+    if entite:
+        db.execute(
+            text("DELETE FROM causes_arret WHERE site_id = :site_id AND is_global = 0 AND entite = :entite"),
+            {"site_id": user["site_id"], "entite": entite},
+        )
+    else:
+        db.execute(
+            text("DELETE FROM causes_arret WHERE site_id = :site_id AND is_global = 0 AND entite IS NULL"),
+            {"site_id": user["site_id"]},
+        )
     for lib in body.libelles:
         lib = lib.strip()
         if lib:
             db.execute(
-                text("INSERT INTO causes_arret (libelle, site_id, is_global) VALUES (:libelle, :site_id, 0)"),
-                {"libelle": lib, "site_id": user["site_id"]},
+                text("INSERT INTO causes_arret (libelle, site_id, is_global, entite) VALUES (:libelle, :site_id, 0, :entite)"),
+                {"libelle": lib, "site_id": user["site_id"], "entite": entite},
             )
     db.commit()
     return {"ok": True, "count": len(body.libelles)}
@@ -162,29 +201,39 @@ class ParticipantsBulkIn(BaseModel):
 
 @router.get("/participants")
 async def get_participants(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.execute(
-        text(
-            "SELECT * FROM participants_ref "
-            "WHERE site_id = :site_id "
-            "ORDER BY nom"
-        ),
-        {"site_id": user["site_id"]},
-    ).mappings().fetchall()
+    entite = user.get("entite")
+    if entite:
+        rows = db.execute(
+            text("SELECT * FROM participants_ref WHERE site_id = :site_id AND (entite = :entite OR entite IS NULL) ORDER BY nom"),
+            {"site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchall()
+    else:
+        rows = db.execute(
+            text("SELECT * FROM participants_ref WHERE site_id = :site_id ORDER BY nom"),
+            {"site_id": user["site_id"]},
+        ).mappings().fetchall()
     return [dict(r) for r in rows]
 
 
 @router.post("/participants/bulk")
 async def replace_participants(body: ParticipantsBulkIn, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    db.execute(
-        text("DELETE FROM participants_ref WHERE site_id = :site_id"),
-        {"site_id": user["site_id"]},
-    )
+    entite = user.get("entite")
+    if entite:
+        db.execute(
+            text("DELETE FROM participants_ref WHERE site_id = :site_id AND entite = :entite"),
+            {"site_id": user["site_id"], "entite": entite},
+        )
+    else:
+        db.execute(
+            text("DELETE FROM participants_ref WHERE site_id = :site_id AND entite IS NULL"),
+            {"site_id": user["site_id"]},
+        )
     for p in body.participants:
         nom = p.nom.strip()
         if nom:
             db.execute(
-                text("INSERT INTO participants_ref (nom, fonction, site_id) VALUES (:nom, :fonction, :site_id)"),
-                {"nom": nom, "fonction": (p.fonction or "").strip(), "site_id": user["site_id"]},
+                text("INSERT INTO participants_ref (nom, fonction, site_id, entite) VALUES (:nom, :fonction, :site_id, :entite)"),
+                {"nom": nom, "fonction": (p.fonction or "").strip(), "site_id": user["site_id"], "entite": entite},
             )
     db.commit()
     return {"ok": True, "count": len(body.participants)}
@@ -192,9 +241,14 @@ async def replace_participants(body: ParticipantsBulkIn, user=Depends(get_curren
 
 @router.delete("/participants/{participant_id}")
 async def delete_participant(participant_id: int, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    entite = user.get("entite")
+    params = {"id": participant_id, "site_id": user["site_id"]}
+    entite_clause = " AND entite = :entite" if entite else ""
+    if entite:
+        params["entite"] = entite
     db.execute(
-        text("DELETE FROM participants_ref WHERE id = :id AND site_id = :site_id"),
-        {"id": participant_id, "site_id": user["site_id"]},
+        text(f"DELETE FROM participants_ref WHERE id = :id AND site_id = :site_id{entite_clause}"),
+        params,
     )
     db.commit()
     return {"ok": True}
@@ -211,6 +265,20 @@ async def bulk_equipements(
     if not equips:
         return {"ok": True, "created": 0, "updated": 0}
 
+    entite = user.get("entite")
+
+    # Supprimer les équipements existants de cette entité (comme participants/causes)
+    if entite:
+        db.execute(
+            text("DELETE FROM equipements WHERE site_id = :site_id AND entite = :entite"),
+            {"site_id": user["site_id"], "entite": entite},
+        )
+    else:
+        db.execute(
+            text("DELETE FROM equipements WHERE site_id = :site_id AND entite IS NULL"),
+            {"site_id": user["site_id"]},
+        )
+
     for eq in equips:
         eq_id = (eq.id or "").strip()
         if not eq_id:
@@ -218,18 +286,13 @@ async def bulk_equipements(
         db.execute(
             text(
                 "INSERT INTO equipements (id, designation, famille, entite, site_id, actif) "
-                "VALUES (:id, :des, :famille, :entite, :site_id, 1) "
-                "ON DUPLICATE KEY UPDATE "
-                "designation = VALUES(designation), "
-                "famille     = VALUES(famille), "
-                "entite      = VALUES(entite), "
-                "actif       = 1"
+                "VALUES (:id, :des, :famille, :entite, :site_id, 1)"
             ),
             {
                 "id":      eq_id,
                 "des":     eq.designation or eq_id,
                 "famille": eq.famille,
-                "entite":  eq.entite,
+                "entite":  entite if entite else eq.entite,
                 "site_id": user["site_id"],
             },
         )

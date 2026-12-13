@@ -175,6 +175,7 @@ export function AuthProvider({ children }) {
         site_id:  data.user.site_id,
         site:     data.user.site,
         siteKey:  data.user.site_key,
+        entite:   data.user.entite || null,
       }
 
       sessionStorage.setItem('jesa_auth_user', JSON.stringify(userData))

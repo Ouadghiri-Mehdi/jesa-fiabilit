@@ -52,30 +52,48 @@ async def start_incident(
 ):
     """Démarre une nouvelle session d'incident pour un équipement."""
     
-    # Vérifier qu'il n'y a pas déjà une session OPEN
-    existing = db.execute(
-        text("SELECT id FROM arrets WHERE equip_id = :equip_id AND site_id = :site_id AND session_status = 'OPEN'"),
-        {"equip_id": data.equip_id, "site_id": user["site_id"]},
-    ).fetchone()
-    
+    entite = user.get("entite")
+
+    # Vérifier qu'il n'y a pas déjà une session OPEN pour CET utilisateur/entite
+    if entite:
+        existing = db.execute(
+            text(
+                "SELECT session_id FROM arrets "
+                "WHERE equip_id = :equip_id AND site_id = :site_id "
+                "AND session_status = 'OPEN' AND (entite = :entite OR entite IS NULL)"
+            ),
+            {"equip_id": data.equip_id, "site_id": user["site_id"], "entite": entite},
+        ).fetchone()
+    else:
+        existing = db.execute(
+            text("SELECT session_id FROM arrets WHERE equip_id = :equip_id AND site_id = :site_id AND session_status = 'OPEN'"),
+            {"equip_id": data.equip_id, "site_id": user["site_id"]},
+        ).fetchone()
+
     if existing:
         raise HTTPException(
-            status_code=409, 
+            status_code=409,
             detail=f"Un incident est déjà en cours sur cet équipement. Session ID: {existing[0]}"
         )
-    
+
     # Générer un ID de session unique
     session_id = f"SESS-{datetime.now().strftime('%Y%m%d')}-{str(uuid.uuid4())[:8]}"
-    
-    # Auto-créer l'équipement si inconnu
-    eq = db.execute(
-        text("SELECT id FROM equipements WHERE id = :id"),
-        {"id": data.equip_id},
-    ).fetchone()
+
+    # Auto-créer l'équipement pour cette entité si inexistant
+    if entite:
+        eq = db.execute(
+            text("SELECT id FROM equipements WHERE id = :id AND site_id = :site_id AND entite = :entite"),
+            {"id": data.equip_id, "site_id": user["site_id"], "entite": entite},
+        ).fetchone()
+    else:
+        eq = db.execute(
+            text("SELECT id FROM equipements WHERE id = :id AND site_id = :site_id AND entite IS NULL"),
+            {"id": data.equip_id, "site_id": user["site_id"]},
+        ).fetchone()
     if not eq:
         db.execute(
-            text("INSERT INTO equipements (id, designation, site_id) VALUES (:id, :id, :site_id)"),
-            {"id": data.equip_id, "site_id": user["site_id"]},
+            text("INSERT INTO equipements (id, designation, site_id, entite) VALUES (:id, :id, :site_id, :entite)"),
+            {"id": data.equip_id, "site_id": user["site_id"], "entite": entite},
         )
     
     # Créer la session d'incident (premier enregistrement d'arrêt)
@@ -83,10 +101,10 @@ async def start_incident(
         text(
             "INSERT INTO arrets "
             "(session_id, equip_id, site_id, start_time, duration, frequence, session_status, "
-            "cause, zone, designation, description, created_by) "
+            "cause, zone, designation, description, entite, created_by) "
             "VALUES "
             "(:session_id, :equip_id, :site_id, :start_time, :duration, 1, 'OPEN', "
-            ":cause, :zone, :designation, :description, :created_by)"
+            ":cause, :zone, :designation, :description, :entite, :created_by)"
         ),
         {
             "session_id": session_id,
@@ -98,6 +116,7 @@ async def start_incident(
             "zone": data.zone,
             "designation": data.designation,
             "description": data.description,
+            "entite": entite,
             "created_by": user["id"],
         },
     )
@@ -140,6 +159,13 @@ async def add_duration(
         raise HTTPException(
             status_code=400,
             detail=f"La session {data.session_id} est déjà clôturée. Impossible d'ajouter de la durée."
+        )
+
+    # Tagger l'équipement uniquement s'il n'a pas encore d'entite
+    if user.get("entite"):
+        db.execute(
+            text("UPDATE equipements SET entite = :entite WHERE id = :id AND entite IS NULL"),
+            {"entite": user["entite"], "id": session["equip_id"]},
         )
 
     new_duration  = session["duration"]  + data.duration
@@ -224,15 +250,28 @@ async def get_active_incident(
 ):
     """Récupère la session active (OPEN) pour un équipement."""
     
-    session = db.execute(
-        text(
-            "SELECT session_id, equip_id, start_time, duration, session_status, "
-            "cause, zone, designation, description "
-            "FROM arrets "
-            "WHERE equip_id = :equip_id AND site_id = :site_id AND session_status = 'OPEN'"
-        ),
-        {"equip_id": equip_id, "site_id": user["site_id"]},
-    ).mappings().fetchone()
+    entite = user.get("entite")
+    if entite:
+        session = db.execute(
+            text(
+                "SELECT session_id, equip_id, start_time, duration, session_status, "
+                "cause, zone, designation, description "
+                "FROM arrets "
+                "WHERE equip_id = :equip_id AND site_id = :site_id AND session_status = 'OPEN' "
+                "AND (entite = :entite OR entite IS NULL)"
+            ),
+            {"equip_id": equip_id, "site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchone()
+    else:
+        session = db.execute(
+            text(
+                "SELECT session_id, equip_id, start_time, duration, session_status, "
+                "cause, zone, designation, description "
+                "FROM arrets "
+                "WHERE equip_id = :equip_id AND site_id = :site_id AND session_status = 'OPEN'"
+            ),
+            {"equip_id": equip_id, "site_id": user["site_id"]},
+        ).mappings().fetchone()
     
     if not session:
         return {"has_active_incident": False}
@@ -290,10 +329,21 @@ async def get_incident_history(
 @router.get("/arrets")
 async def get_arrets(user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Retourne tous les arrêts (maintenu pour compatibilité)."""
-    rows = db.execute(
-        text("SELECT * FROM arrets WHERE site_id = :site_id ORDER BY start_time DESC"),
-        {"site_id": user["site_id"]},
-    ).mappings().fetchall()
+    entite = user.get("entite")
+    if entite:
+        rows = db.execute(
+            text(
+                "SELECT * FROM arrets "
+                "WHERE site_id = :site_id AND (entite = :entite OR entite IS NULL) "
+                "ORDER BY start_time DESC"
+            ),
+            {"site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchall()
+    else:
+        rows = db.execute(
+            text("SELECT * FROM arrets WHERE site_id = :site_id ORDER BY start_time DESC"),
+            {"site_id": user["site_id"]},
+        ).mappings().fetchall()
     return [_row(r) for r in rows]
 
 
@@ -419,11 +469,11 @@ async def _create_rca_for_session(
         text(
             "INSERT INTO rca_sessions "
             "(id, equip_id, site_id, incident_session_id, titre, niveau, source, statut, methode, "
-            "cause_arret, phenomene, zone, date_ouverture, cumul_arret, "
+            "cause_arret, phenomene, zone, date_ouverture, cumul_arret, entite, "
             "participants, noeuds, actions_generees, created_by) "
             "VALUES "
             "(:id, :equip_id, :site_id, :incident_session_id, :titre, :niveau, 'TUM', 'non-commencee', :methode, "
-            ":cause_arret, :phenomene, :zone, :date_ouverture, :cumul_arret, "
+            ":cause_arret, :phenomene, :zone, :date_ouverture, :cumul_arret, :entite, "
             "'[]', '[]', '[]', :created_by)"
         ),
         {
@@ -439,6 +489,7 @@ async def _create_rca_for_session(
             "zone": session["zone"] if session else "",
             "date_ouverture": now.strftime("%Y-%m-%d"),
             "cumul_arret": cumul_duration,
+            "entite": user.get("entite"),
             "created_by": user["id"],
         },
     )

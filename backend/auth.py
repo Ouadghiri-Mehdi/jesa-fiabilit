@@ -53,7 +53,7 @@ async def get_current_user(
 
     row = db.execute(
         text(
-            "SELECT u.id, u.username, u.email, u.role, u.nom, u.prenom, u.site_id, "
+            "SELECT u.id, u.username, u.email, u.role, u.nom, u.prenom, u.site_id, u.entite, "
             "s.nom AS site_nom, s.code AS site_code "
             "FROM users u LEFT JOIN sites s ON u.site_id = s.id "
             "WHERE u.id = :id AND u.actif = 1"

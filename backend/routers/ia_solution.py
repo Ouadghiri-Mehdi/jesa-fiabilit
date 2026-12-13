@@ -640,12 +640,19 @@ async def get_predictions(user=Depends(get_current_user), db: Session = Depends(
     now     = datetime.now(timezone.utc)
     cutoff  = now - timedelta(days=365)
 
+    entite = user.get("entite")
+    entite_clause = "AND (a.entite = :entite OR a.entite IS NULL)" if entite else ""
+    entite_eq_clause = "AND (entite = :entite OR entite IS NULL)" if entite else ""
+    params_base = {"sid": site_id, "cutoff": cutoff.strftime("%Y-%m-%d %H:%M:%S")}
+    if entite:
+        params_base["entite"] = entite
+
     tum_rows = db.execute(text(
-        "SELECT equip_id, start_time, duration, cause, zone "
-        "FROM arrets "
-        "WHERE site_id = :sid AND start_time >= :cutoff "
-        "ORDER BY start_time ASC"
-    ), {"sid": site_id, "cutoff": cutoff.strftime("%Y-%m-%d %H:%M:%S")}).mappings().fetchall()
+        "SELECT a.equip_id, a.start_time, a.duration, a.cause, a.zone "
+        "FROM arrets a "
+        f"WHERE a.site_id = :sid AND a.start_time >= :cutoff {entite_clause} "
+        "ORDER BY a.start_time ASC"
+    ), params_base).mappings().fetchall()
 
     ref_rows_all = db.execute(text(
         "SELECT poste_technique, duree_arret_minutes, "
@@ -654,8 +661,8 @@ async def get_predictions(user=Depends(get_current_user), db: Session = Depends(
     ), {"sid": site_id}).mappings().fetchall()
 
     equip_meta_rows = db.execute(text(
-        "SELECT id, designation, entite FROM equipements WHERE site_id = :sid"
-    ), {"sid": site_id}).mappings().fetchall()
+        f"SELECT id, designation, entite FROM equipements WHERE site_id = :sid {entite_eq_clause}"
+    ), {"sid": site_id, **({"entite": entite} if entite else {})}).mappings().fetchall()
     equip_info = {r["id"]: dict(r) for r in equip_meta_rows}
 
     tum_rows     = [dict(r) for r in tum_rows]

@@ -16,7 +16,7 @@ async def login(
 ):
     row = db.execute(
         text(
-            "SELECT u.id, u.username, u.password, u.role, u.nom, u.prenom, u.site_id, "
+            "SELECT u.id, u.username, u.password, u.role, u.nom, u.prenom, u.site_id, u.entite, "
             "s.nom AS site_nom, s.code AS site_code "
             "FROM users u LEFT JOIN sites s ON u.site_id = s.id "
             "WHERE u.username = :u AND u.actif = 1"
@@ -51,6 +51,7 @@ async def login(
             "site_id": row["site_id"],
             "site": row["site_nom"],
             "site_key": row["site_code"],
+            "entite": row["entite"],
         },
     }
 

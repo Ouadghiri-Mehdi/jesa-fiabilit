@@ -116,6 +116,7 @@ function mapSession(s) {
     type:            'equipement',
     createdAt:      s.created_at,
     updatedAt:      s.updated_at,
+    equipEntite:    s.equip_entite || null,
   }
 }
 
@@ -210,7 +211,8 @@ export const api = {
   getSessions:          ()  => req('GET', '/api/rca/sessions').then(l => l.map(mapSession)),
   getClosedSessionsAll: ()  => req('GET', '/api/rca/sessions-closed-global').then(l => l.map(s => ({
     ...mapSession(s),
-    siteName: s.site_nom || s.site_id || '—',
+    siteName:   s.site_nom || s.site_id || '—',
+    entiteName: s.equip_entite || s.site_nom || '—',
   }))),
   createSession:   (s)   => req('POST',   '/api/rca/sessions', toApiSession(s)).then(mapSession),
   updateSession:   (id, s) => req('PUT',    `/api/rca/sessions/${id}`, toApiSession(s)).then(mapSession),

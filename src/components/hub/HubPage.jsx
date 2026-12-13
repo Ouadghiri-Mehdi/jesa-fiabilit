@@ -138,7 +138,7 @@ export default function HubPage() {
             </div>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>{user?.username}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{user?.site}</div>
+              <div style={{ fontSize: 11, color: '#64748b' }}>{user?.entite || user?.site}</div>
             </div>
           </div>
 
@@ -178,7 +178,7 @@ export default function HubPage() {
         <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap', justifyContent: 'center' }}>
           <WorkspaceCard
             title="My Workspace"
-            subtitle={`Accéder à votre espace ${user?.site} — TUM, RCA, Actions, Historique`}
+            subtitle={`Accéder à votre espace ${user?.entite || user?.site} — TUM, RCA, Actions, Historique`}
             filled
             onClick={goToSite}
             icon={

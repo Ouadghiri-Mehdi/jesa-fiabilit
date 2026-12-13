@@ -204,9 +204,9 @@ export default function Topbar() {
         </div>
         <div style={{ fontSize: 11.5, color: C.text3, marginTop: 1 }}>
           {meta.sub}
-          {user?.site && (
+          {(user?.entite || user?.site) && (
             <span style={{ marginLeft: 10, color: '#1a3a6b', fontWeight: 600 }}>
-              · {user.site}
+              · {user.entite || user.site}
             </span>
           )}
         </div>
@@ -302,11 +302,22 @@ export default function Topbar() {
             }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>Nouvelle RCA clôturée</div>
               <div style={{ fontSize: 12, color: '#475569', lineHeight: 1.6 }}>
-                <div><strong>Site :</strong> {latestNotifEvent.details.site || user.site || '—'}</div>
+                <div><strong>Entité :</strong> {latestNotifEvent.details.site || user.entite || user.site || '—'}</div>
                 <div><strong>Poste technique :</strong> {latestNotifEvent.details.posteTechnique || '—'}</div>
                 {latestNotifEvent.details.designation && <div><strong>Désignation :</strong> {latestNotifEvent.details.designation}</div>}
                 {latestNotifEvent.details.zone && <div><strong>Zone :</strong> {latestNotifEvent.details.zone}</div>}
               </div>
+              <button
+                onClick={handleNotifClick}
+                style={{
+                  marginTop: 10, width: '100%', padding: '7px 12px',
+                  background: '#0b2e63', color: '#fff', border: 'none',
+                  borderRadius: 8, fontSize: 12, fontWeight: 600,
+                  cursor: 'pointer', textAlign: 'center',
+                }}
+              >
+                Voir le tracking →
+              </button>
             </div>
           )}
         </div>
@@ -346,7 +357,7 @@ export default function Topbar() {
                       {user?.prenom || ''} {user?.nom || user?.username || ''}
                     </div>
                     <div style={{ fontSize: 11, color: C.text3, marginTop: 1 }}>
-                      {user?.role || 'Fiabiliste'}{user?.site ? ` · ${user.site}` : ''}
+                      {user?.role || 'Fiabiliste'}{(user?.entite || user?.site) ? ` · ${user.entite || user.site}` : ''}
                     </div>
                   </div>
                 </div>

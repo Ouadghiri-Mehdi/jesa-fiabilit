@@ -670,7 +670,7 @@ const PART_COLORS = ['#1a3a6b','#059669','#d97706','#dc2626','#7c3aed','#0891b2'
 export default function GlobalViewPage() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const userSite = user?.site || null
+  const userEntite = user?.entite || user?.site || null
   const [filterSite,  setFilterSite]  = useState('others')
   const [search,      setSearch]      = useState('')
   const [selectedRCA, setSelectedRCA] = useState(null)
@@ -695,6 +695,7 @@ export default function GlobalViewPage() {
           equipNiveau:  equipMap[s.equipId]?.niveau      || null,
           equipFamille: equipMap[s.equipId]?.famille     || null,
           _site:        s.siteName || s.siteId || '—',
+          _entite:      s.entiteName || s.siteName || '—',
         }))
 
         const seenAt = user?.id ? getGlobalTrackingSeenAt(user.id) : 0
@@ -729,14 +730,14 @@ export default function GlobalViewPage() {
   }, [loadRCAs])
 
   const siteOptions = useMemo(() => {
-    const s = new Set(allRCAs.map(r => r._site).filter(Boolean).filter(site => site !== userSite))
+    const s = new Set(allRCAs.map(r => r._entite).filter(Boolean).filter(e => e !== userEntite))
     return ['others', ...Array.from(s)]
-  }, [allRCAs, userSite])
+  }, [allRCAs, userEntite])
 
   const filtered = useMemo(() => {
-    let list = allRCAs.filter(r => userSite ? r._site !== userSite : true)
+    let list = allRCAs.filter(r => userEntite ? r._entite !== userEntite : true)
     if (filterSite !== 'others') {
-      list = list.filter(r => r._site === filterSite)
+      list = list.filter(r => r._entite === filterSite)
     }
     if (search.trim()) {
       const q = search.toLowerCase()
@@ -748,7 +749,7 @@ export default function GlobalViewPage() {
       )
     }
     return list
-  }, [allRCAs, filterSite, search, userSite])
+  }, [allRCAs, filterSite, search, userEntite])
 
   const nbArbre  = filtered.filter(r => r.methode === '5why'   || r.methode === 2 || r.methode === '2').length
   const nbKaizen = filtered.filter(r => r.methode === 'kaizen' || r.methode === 1 || r.methode === '1').length
@@ -789,7 +790,7 @@ export default function GlobalViewPage() {
             </span>
             <div>
               <div style={{ fontFamily:"'Sora',sans-serif", fontWeight:800, fontSize:14.5, color:'#0f1f3d', letterSpacing:'-.1px' }}>Vue Globale — RCA Clôturées</div>
-              <div style={{ fontSize:11, color:'#94a3b8', marginTop:1 }}>Lecture seule · Autres sites uniquement · Cliquez sur une ligne pour consulter</div>
+              <div style={{ fontSize:11, color:'#94a3b8', marginTop:1 }}>Lecture seule · Autres entités uniquement · Cliquez sur une ligne pour consulter</div>
             </div>
             {globalNewCount > 0 && (
               <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'6px 12px', borderRadius:999, background:'#fef2f2', border:'1px solid #fecaca', color:'#c2410c', fontSize:12, fontWeight:700 }}>
@@ -844,10 +845,10 @@ export default function GlobalViewPage() {
             </div>
             {/* Filtre site */}
             <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-              <label style={{ fontSize:12.5, color:'#64748b', fontWeight:500, whiteSpace:'nowrap' }}>Site :</label>
+              <label style={{ fontSize:12.5, color:'#64748b', fontWeight:500, whiteSpace:'nowrap' }}>Entité :</label>
               <select value={filterSite} onChange={e => setFilterSite(e.target.value)}
                 style={{ padding:'7px 12px', borderRadius:8, border:'1.5px solid #e2e8f0', fontSize:12.5, color:'#374151', background:'#fff', cursor:'pointer', outline:'none', fontFamily:"'DM Sans',sans-serif" }}>
-                <option value="others">Tous les autres sites</option>
+                <option value="others">Toutes les autres entités</option>
                 {siteOptions.filter(s => s !== 'others').map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
@@ -878,7 +879,7 @@ export default function GlobalViewPage() {
                     <th style={{ ...thS, width:52, textAlign:'center' }}>Rang</th>
                     <th style={{ ...thS, width:'14%' }}>Poste technique</th>
                     <th style={{ ...thS, width:'18%' }}>Désignation du poste technique</th>
-                    <th style={{ ...thS, width:80 }}>Site</th>
+                    <th style={{ ...thS, width:80 }}>Entité</th>
                     <th style={{ ...thS, width:150 }}>Méthode</th>
                     <th style={{ ...thS }}>Cause d'arrêt</th>
                     <th style={{ ...thS, width:140 }}>Participants</th>
@@ -920,8 +921,8 @@ export default function GlobalViewPage() {
                           <div style={{ fontWeight:600, fontSize:13, color:'#374151' }}>{rca.equipLabel || '—'}</div>
                         </td>
 
-                        {/* Site */}
-                        <td style={td()}><SiteBadge site={rca._site} /></td>
+                        {/* Entité */}
+                        <td style={td()}><SiteBadge site={rca._entite} /></td>
 
                         {/* Méthode */}
                         <td style={td()}><MethodeBadge methode={rca.methode} /></td>

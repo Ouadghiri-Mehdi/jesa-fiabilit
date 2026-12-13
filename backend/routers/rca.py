@@ -65,16 +65,29 @@ class ActionUpdate(BaseModel):
 @router.get("/sessions")
 async def get_sessions(user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Récupère toutes les sessions RCA du site."""
-    rows = db.execute(
-        text("""
-            SELECT rs.*, a.session_status, a.duration as incident_duration
-            FROM rca_sessions rs
-            LEFT JOIN arrets a ON rs.incident_session_id = a.session_id
-            WHERE rs.site_id = :site_id 
-            ORDER BY rs.created_at DESC
-        """),
-        {"site_id": user["site_id"]},
-    ).mappings().fetchall()
+    entite = user.get("entite")
+    if entite:
+        rows = db.execute(
+            text("""
+                SELECT rs.*, a.session_status, a.duration as incident_duration
+                FROM rca_sessions rs
+                LEFT JOIN arrets a ON rs.incident_session_id = a.session_id
+                WHERE rs.site_id = :site_id AND (rs.entite = :entite OR rs.entite IS NULL)
+                ORDER BY rs.created_at DESC
+            """),
+            {"site_id": user["site_id"], "entite": entite},
+        ).mappings().fetchall()
+    else:
+        rows = db.execute(
+            text("""
+                SELECT rs.*, a.session_status, a.duration as incident_duration
+                FROM rca_sessions rs
+                LEFT JOIN arrets a ON rs.incident_session_id = a.session_id
+                WHERE rs.site_id = :site_id
+                ORDER BY rs.created_at DESC
+            """),
+            {"site_id": user["site_id"]},
+        ).mappings().fetchall()
     return [_parse_session(dict(r)) for r in rows]
 
 
@@ -83,7 +96,8 @@ async def get_closed_sessions_global(user=Depends(get_current_user), db: Session
     """Toutes les sessions clôturées, tous sites confondus (Vue Globale)."""
     rows = db.execute(
         text(
-            "SELECT rs.*, s.nom AS site_nom, a.session_status, a.duration as incident_duration "
+            "SELECT rs.*, s.nom AS site_nom, rs.entite AS equip_entite, "
+            "a.session_status, a.duration as incident_duration "
             "FROM rca_sessions rs "
             "LEFT JOIN sites s ON rs.site_id = s.id "
             "LEFT JOIN arrets a ON rs.incident_session_id = a.session_id "
@@ -215,12 +229,12 @@ async def create_session(
             "(id, equip_id, site_id, incident_session_id, titre, methode, statut, niveau, source, "
             "responsable, zone, phenomene, cause_arret, date_ouverture, "
             "date_heure_debut, date_heure_fin, temps_analyse, cumul_arret, frequence, "
-            "taux_panne, disponibilite, participants, noeuds, actions_generees, created_by) "
+            "taux_panne, disponibilite, entite, participants, noeuds, actions_generees, created_by) "
             "VALUES "
             "(:id, :equip_id, :site_id, :incident_session_id, :titre, :methode, :statut, :niveau, :source, "
             ":responsable, :zone, :phenomene, :cause_arret, :date_ouverture, "
             ":date_heure_debut, :date_heure_fin, :temps_analyse, :cumul_arret, :frequence, "
-            ":taux_panne, :disponibilite, :participants, :noeuds, :actions_generees, :created_by)"
+            ":taux_panne, :disponibilite, :entite, :participants, :noeuds, :actions_generees, :created_by)"
         ),
         {
             "id": rca_id,
@@ -244,6 +258,7 @@ async def create_session(
             "frequence": session.frequence or 0,
             "taux_panne": session.taux_panne or 0,
             "disponibilite": session.disponibilite if session.disponibilite is not None else 100,
+            "entite": user.get("entite"),
             "participants": json.dumps(session.participants or []),
             "noeuds": json.dumps(session.noeuds or []),
             "actions_generees": json.dumps(session.actions_generees or []),
